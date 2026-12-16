@@ -733,8 +733,10 @@ endif
 endif
 
 ifdef CONFIG_LTO_CLANG
-# Limit inlining across translation units to reduce binary size
-LD_FLAGS_LTO_CLANG := -mllvm -import-instr-limit=5
+# Limit inlining across translation units to reduce binary size.
+# Wonderful: overridable (make LTO_IMPORT_INSTR_LIMIT=30) for testing.
+LTO_IMPORT_INSTR_LIMIT ?= 5
+LD_FLAGS_LTO_CLANG := -mllvm -import-instr-limit=$(LTO_IMPORT_INSTR_LIMIT)
 
 ifdef CONFIG_THINLTO
 lto-clang-flags := -flto=thin
@@ -795,25 +797,9 @@ DISABLE_LTO	+= $(DISABLE_CFI)
 export DISABLE_CFI
 endif
 
-KBUILD_CFLAGS	+= -mllvm -aggressive-ext-opt \
-           -mllvm -enable-cond-stores-vec \
-           -mllvm -slp-vectorize-hor-store \
-           -mllvm -adce-remove-loops \
-           -mllvm -enable-cse-in-irtranslator \
-           -mllvm -enable-cse-in-legalizer \
-           -mllvm -scalar-evolution-use-expensive-range-sharpening \
-           -mllvm -loop-rotate-multi \
-           -mllvm -enable-interleaved-mem-accesses \
-           -mllvm -enable-masked-interleaved-mem-accesses \
-           -mllvm -enable-gvn-hoist \
-           -mllvm -allow-unroll-and-jam \
-           -mllvm -enable-loop-distribute \
-           -mllvm -enable-loop-flatten \
-           -mllvm -enable-loopinterchange \
-           -mllvm -enable-unroll-and-jam \
-           -mllvm -extra-vectorizer-passes \
-           -mllvm -unroll-runtime-multi-exit \
-           -mllvm -hot-cold-split=true
+# Wonderful: dropped DS-ACK's 19 extra -mllvm loop/vectoriser flags. With
+# ThinLTO the optimisation and code generation run in ld.lld, which never sees
+# them, so they only perturbed the pre-link stage.
 
 ifdef CONFIG_LLVM_POLLY
 KBUILD_CFLAGS	+= -mllvm -polly \
@@ -851,21 +837,9 @@ KBUILD_LDFLAGS	+= -mllvm -regalloc-enable-advisor=release \
 		   -mllvm -enable-local-reassign
 endif
 
-ifdef CONFIG_CC_OPTIMIZE_FOR_PERFORMANCE
-KBUILD_CFLAGS += -O2
-else ifdef CONFIG_CC_OPTIMIZE_FOR_SIZE
-KBUILD_CFLAGS += -Os
-endif
-
 ifeq ($(ld-name),lld)
 KBUILD_LDFLAGS += -O2
 endif
-
-# Enable hot cold split optimization
-KBUILD_CFLAGS   += -mllvm -hot-cold-split=true
-
-# Disable CUDA LLVM always
-KBUILD_CFLAGS   += --cuda-path=/dev/null
 
 KBUILD_CFLAGS += $(call cc-ifversion, -lt, 0409, \
 			$(call cc-disable-warning,maybe-uninitialized,))
