@@ -90,7 +90,7 @@ Usage: ./build.sh [options]
   -s, --susfs         add SUSFS (only with: $SUSFS_SUPPORTED)
       --permissive    SELinux always permissive (only if your ROM needs it)
   -j, --jobs N        parallel jobs (default: $(nproc))
-      --lto MODE      default (from defconfig: full), thin or full
+      --lto MODE      default (ThinLTO, same as DS-ACK), thin or full
       --clean         delete the build directory before building
       --no-zip        build the kernel only, skip the flashable zip
       --cleanup       only remove a root driver left by an interrupted build
