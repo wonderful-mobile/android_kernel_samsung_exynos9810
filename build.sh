@@ -304,10 +304,12 @@ setup_root() {
 	fi
 	DRIVER_REF="$url@$ref"
 
-	# KernelSU-Next b933b1f7 is v3.4.2 plus Linux 4.9 fixes. Report it as the
-	# released v3.4.2 (UAPI 5), like DS-ACK, so the manager app accepts it.
+	# Report v3.4.2 (UAPI 5) so the released KernelSU-Next v3.4.2 manager app
+	# accepts the kernel without showing "Kernel update required".
 	if [ "$drv" = ksun ] && [ "$ref" = b933b1f728116a456fbebf27b6a8772a640cdf23 ]; then
 		export KSU_VERSION_OVERRIDE=33355 KSU_VERSION_TAG_OVERRIDE=v3.4.2
+	elif [ "$drv" = ksun-susfs ] && [ "$ref" = d999a2aff11575c6e2f520129ecffb7c6058fb02 ]; then
+		export KSU_VERSION_OVERRIDE=33355 KSU_VERSION_TAG_OVERRIDE=v3.4.2-susfs
 	fi
 
 	info "Fetching $VARIANT driver ($drv @ ${ref:0:12})"
