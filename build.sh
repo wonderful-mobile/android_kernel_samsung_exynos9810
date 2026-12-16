@@ -62,6 +62,7 @@ EXPERIMENTAL=""
 EXP_DEFAULT="touch gpu mif boost wifi kswapd inline"
 EXP_ALL="$EXP_DEFAULT carveout relr"
 QUIET=false
+NOMOUNT=false
 LTO="${LTO:-default}"
 JOBS="$(nproc)"
 CLEAN=false
@@ -113,6 +114,8 @@ Usage: ./build.sh [options]
                         carveout free ~26 MB debug memory, add ramoops (*)
                         relr     RELR relocation packing, ~4 MB smaller (*)
                       (*) only when named, e.g. --experimental=relr,carveout
+      --nomount       add NoMount v2.3.1 (mountless module overlay, works with
+                      the NoMount metamodule's "nm" tool)
       --quiet         hide compiler warnings (they are kept in the build log)
   -j, --jobs N        parallel jobs (default: $(nproc))
       --lto MODE      default (ThinLTO, same as DS-ACK), thin or full
@@ -147,6 +150,7 @@ while [ $# -gt 0 ]; do
 	--experimental) EXPERIMENTAL="$EXP_DEFAULT"; shift ;;
 	--experimental=*) EXPERIMENTAL="${1#*=}"; EXPERIMENTAL="${EXPERIMENTAL//,/ }"; shift ;;
 	--quiet) QUIET=true; shift ;;
+	--nomount) NOMOUNT=true; shift ;;
 	-j | --jobs) JOBS="${2:-}"; shift 2 ;;
 	--lto) LTO="${2:-}"; shift 2 ;;
 	--clean) CLEAN=true; shift ;;
@@ -189,6 +193,7 @@ esac
 $SUSFS && VARIANT="$VARIANT-SUSFS"
 $PERMISSIVE && VARIANT="$VARIANT-Permissive"
 for k in $EXPERIMENTAL; do has_word "$EXP_ALL" "$k" || die "--experimental: unknown item '$k' (choose: $EXP_ALL)"; done
+$NOMOUNT && VARIANT="$VARIANT-NoMount"
 [ -n "$EXPERIMENTAL" ] && VARIANT="$VARIANT-Exp"
 [ -n "$UV_CMDLINE" ] && VARIANT="$VARIANT-UV"
 
@@ -331,6 +336,11 @@ setup_root() {
 	fi
 }
 
+setup_nomount() {
+	$NOMOUNT || return 0
+	apply_patch_dir "$SRC/wonderful/patches/nomount"
+}
+
 setup_experimental() {
 	local k p
 	for k in $EXPERIMENTAL; do
@@ -407,6 +417,7 @@ configure() {
 		kconfig --set-str CMDLINE "$cmdline$UV_CMDLINE"
 	fi
 	has_word "$EXPERIMENTAL" kswapd && echo "CONFIG_KSWAPD_CPU=0x0F" >>"$OUT/.config"
+	$NOMOUNT && kconfig --enable NOMOUNT
 
 	case "$ROOT" in
 	none) kconfig --disable KSU ;;
@@ -448,6 +459,9 @@ configure() {
 	if $SUSFS; then
 		grep -q '^CONFIG_KSU_SUSFS=y' "$OUT/.config" || die "CONFIG_KSU_SUSFS could not be enabled"
 	fi
+	if $NOMOUNT; then
+		grep -q '^CONFIG_NOMOUNT=y' "$OUT/.config" || die "CONFIG_NOMOUNT could not be enabled"
+	fi
 }
 
 package() {
@@ -485,6 +499,7 @@ Kernel:   $release
 Source:   $sha
 Root:     $ROOT ${DRIVER_REF:-}
 SUSFS:    $SUSFS
+NoMount:  $($NOMOUNT && echo "v2.3.1" || echo "no")
 Undervolt:${UV_CMDLINE:- none}
 Tuning:   ${EXPERIMENTAL:-default}
 SELinux:  $($PERMISSIVE && echo "always permissive" || echo "enforcing (ROM decides)")
@@ -518,6 +533,7 @@ $CLEAN && { info "Cleaning out/$DEVICE-$REGION"; rm -rf "$OUT"; }
 
 fetch_toolchain
 setup_root
+setup_nomount
 setup_experimental
 configure
 

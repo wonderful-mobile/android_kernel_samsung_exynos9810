@@ -27,6 +27,9 @@ so the ramdisk and any Magisk/root setup in it stay untouched.
 ./build.sh --root ksun --undervolt big=-12500,lit=-12500
 ```
 
+- `--nomount` builds in NoMount v2.3.1 (mountless module overlay; use it with
+  the NoMount metamodule). Prebuilt NoMount LKMs need 5.10+, so on 4.9 it has
+  to be built in. See `patches/nomount/SOURCE`.
 - `--experimental` items need testing on the phone: `touch`, `gpu`, `mif`,
   `boost` (Note9 device tree), `wifi`, `kswapd`, `inline`, and, only when named,
   `carveout` (frees ~26 MB, adds ramoops for last_kmsg) and `relr`.
@@ -48,6 +51,7 @@ so the ramdisk and any Magisk/root setup in it stay untouched.
 | `device.conf` | Supported phones, regions, defconfig fragments, root managers |
 | `wonderful.config` | Wonderful's own kernel config changes, applied last |
 | `patches/experimental/` | Opt-in tuning patches (`--experimental`) |
+| `patches/nomount/` | NoMount v2.3.1 for 4.9 (`--nomount`) |
 | `anykernel.sh` | AnyKernel3 install script (checks the model before flashing) |
 | `patches/susfs/<kver>/` | SUSFS ported to this kernel |
 | `patches/root/<root>/` | Hook changes a root manager needs (without SUSFS) |

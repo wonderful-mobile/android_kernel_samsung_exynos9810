@@ -1,0 +1,9 @@
+NoMount v2.3.1 (kernel part), https://github.com/maxsteeel/nomount
+tag v2.3.1, commit dcd77d03e991, GPL-2.0. Built in (fs/nomount), because
+prebuilt NoMount LKMs only exist for 5.10+ GKI kernels.
+
+Local changes for this tree:
+- Kconfig: bool instead of tristate (this kernel has no module support)
+- nomount.h/.c: pick the getattr()/vfs_getattr_nosec() API by signature
+  (NM_STATX_GETATTR) instead of by version: Samsung's 4.9 backports the
+  4.11 statx-style API. fs/nomount/Makefile detects it from linux/fs.h.

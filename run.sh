@@ -82,6 +82,16 @@ if [[ " $SUSFS_SUPPORTED " == *" $ROOT "* ]]; then
 	[[ "$REPLY" =~ ^[Yy] ]] && SUSFS=true
 fi
 
+NOMOUNT=false
+if [ "$ROOT" != none ]; then
+	echo
+	echo "  NoMount loads root modules without mounts (needs the NoMount"
+	echo "  metamodule in your root manager). Optional."
+	echo
+	ask "Add NoMount? (y/n)" n
+	[[ "$REPLY" =~ ^[Yy] ]] && NOMOUNT=true
+fi
+
 echo
 ask "Start from a clean build? Slower, but safer after updates (y/n)" n
 CLEAN=false
@@ -89,6 +99,7 @@ CLEAN=false
 
 ARGS=(--device "$DEVICE" --root "$ROOT")
 $SUSFS && ARGS+=(--susfs)
+$NOMOUNT && ARGS+=(--nomount)
 $CLEAN && ARGS+=(--clean)
 
 echo
