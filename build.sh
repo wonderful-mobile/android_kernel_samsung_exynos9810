@@ -45,7 +45,7 @@ KSUN_SUSFS_REPO="https://github.com/sidex15/KernelSU-Next"
 KSUN_SUSFS_REF="${KSUN_SUSFS_REF:-d999a2aff11575c6e2f520129ecffb7c6058fb02}" # legacy-susfs-v2
 
 SUSFS_CONFIGS="KSU_SUSFS KSU_SUSFS_SUS_PATH KSU_SUSFS_SUS_MOUNT KSU_SUSFS_SUS_KSTAT
-KSU_SUSFS_SPOOF_UNAME KSU_SUSFS_ENABLE_LOG KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS
+KSU_SUSFS_SPOOF_UNAME KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS
 KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG KSU_SUSFS_OPEN_REDIRECT KSU_SUSFS_SUS_MAP"
 
 DIST="$SRC/dist"
@@ -54,6 +54,14 @@ WORK="$SRC/.wonderful" # git-ignored cache for drivers and AnyKernel3
 ROOT="none"
 SUSFS=false
 PERMISSIVE=false
+UNDERVOLT=""
+EXPERIMENTAL=""
+# Experimental tuning, chosen with --experimental[=LIST]. "default" picks
+# the set below; carveout and relr change the memory map / boot code and
+# are only used when named.
+EXP_DEFAULT="touch gpu mif boost wifi kswapd inline"
+EXP_ALL="$EXP_DEFAULT carveout relr"
+QUIET=false
 LTO="${LTO:-default}"
 JOBS="$(nproc)"
 CLEAN=false
@@ -89,6 +97,23 @@ Usage: ./build.sh [options]
                         bakasu  BakaSU
   -s, --susfs         add SUSFS (only with: $SUSFS_SUPPORTED)
       --permissive    SELinux always permissive (only if your ROM needs it)
+      --undervolt LIST
+                      boot-time voltage margins in microvolts, e.g.
+                      big=-25000,lit=-12500 (domains: big lit mif g3d int).
+                      Every chip is different: test small steps first.
+      --experimental[=LIST]
+                      tuning that needs on-device testing, all or by name:
+                        touch    shorter touch boost (Note9 DTS)
+                        gpu      lower CPU/memory floors at mid GPU clocks
+                        mif      memory bus floor one step lower for big
+                        boost    gentler LITTLE frequency ramp-up boost
+                        wifi     no per-packet Wi-Fi logging
+                        kswapd   kswapd on LITTLE cores only
+                        inline   more cross-file inlining with ThinLTO
+                        carveout free ~26 MB debug memory, add ramoops (*)
+                        relr     RELR relocation packing, ~4 MB smaller (*)
+                      (*) only when named, e.g. --experimental=relr,carveout
+      --quiet         hide compiler warnings (they are kept in the build log)
   -j, --jobs N        parallel jobs (default: $(nproc))
       --lto MODE      default (ThinLTO, same as DS-ACK), thin or full
       --clean         delete the build directory before building
@@ -117,6 +142,11 @@ while [ $# -gt 0 ]; do
 	--root=*) ROOT="${1#*=}"; shift ;;
 	-s | --susfs) SUSFS=true; shift ;;
 	--permissive) PERMISSIVE=true; shift ;;
+	--undervolt) UNDERVOLT="${2:-}"; shift 2 ;;
+	--undervolt=*) UNDERVOLT="${1#*=}"; shift ;;
+	--experimental) EXPERIMENTAL="$EXP_DEFAULT"; shift ;;
+	--experimental=*) EXPERIMENTAL="${1#*=}"; EXPERIMENTAL="${EXPERIMENTAL//,/ }"; shift ;;
+	--quiet) QUIET=true; shift ;;
 	-j | --jobs) JOBS="${2:-}"; shift 2 ;;
 	--lto) LTO="${2:-}"; shift 2 ;;
 	--clean) CLEAN=true; shift ;;
@@ -135,6 +165,16 @@ if $SUSFS && ! has_word "$SUSFS_SUPPORTED" "$ROOT"; then
 fi
 [[ "$JOBS" =~ ^[0-9]+$ ]] || die "--jobs needs a number"
 has_word "default thin full" "$LTO" || die "--lto must be default, thin or full"
+UV_CMDLINE=""
+if [ -n "$UNDERVOLT" ]; then
+	for kv in ${UNDERVOLT//,/ }; do
+		[[ "$kv" =~ ^(big|lit|mif|g3d|int)=(-?[0-9]+)$ ]] ||
+			die "--undervolt: '$kv' is not DOMAIN=MICROVOLTS (domains: big lit mif g3d int)"
+		v="${BASH_REMATCH[2]}"
+		((v >= -100000 && v <= 50000)) || die "--undervolt: $kv is outside -100000..50000 uV"
+		UV_CMDLINE+=" $kv"
+	done
+fi
 
 DEVICE_NAME="$(device_name "$DEVICE")"
 MODEL="$(device_model "$DEVICE" "$REGION")"
@@ -148,6 +188,9 @@ bakasu) VARIANT="BakaSU" ;;
 esac
 $SUSFS && VARIANT="$VARIANT-SUSFS"
 $PERMISSIVE && VARIANT="$VARIANT-Permissive"
+for k in $EXPERIMENTAL; do has_word "$EXP_ALL" "$k" || die "--experimental: unknown item '$k' (choose: $EXP_ALL)"; done
+[ -n "$EXPERIMENTAL" ] && VARIANT="$VARIANT-Exp"
+[ -n "$UV_CMDLINE" ] && VARIANT="$VARIANT-UV"
 
 # ------------------------------------------------------------- environment --
 
@@ -288,6 +331,27 @@ setup_root() {
 	fi
 }
 
+setup_experimental() {
+	local k p
+	for k in $EXPERIMENTAL; do
+		for p in "$SRC"/wonderful/patches/experimental/[0-9]*-"$k".patch; do
+			[ -e "$p" ] || continue
+			info "Applying ${p#"$SRC"/}"
+			git apply --check "$p" 2>/dev/null || die "${p#"$SRC"/} does not apply cleanly"
+			git apply "$p"
+			APPLIED_PATCHES+=("$p")
+		done
+	done
+	has_word "$EXPERIMENTAL" inline && MAKE_ARGS+=(LTO_IMPORT_INSTR_LIMIT=30)
+	if [ "$DEVICE-$REGION" != crownlte-eur ]; then
+		for k in touch gpu mif boost carveout; do
+			has_word "$EXPERIMENTAL" "$k" &&
+				echo "${C_ERR}warning:${C_OFF} --experimental=$k only changes the Note9 (N960F) device tree so far" >&2
+		done
+	fi
+	return 0
+}
+
 # ------------------------------------------------------------------- build --
 
 MAKE_ARGS=(
@@ -299,7 +363,6 @@ MAKE_ARGS=(
 	OBJDUMP=llvm-objdump READELF=llvm-readelf STRIP=llvm-strip
 	CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi-
 	CLANG_TRIPLE=aarch64-linux-gnu-
-	KCFLAGS=-w
 	LOCALVERSION="-wonderful-$PROJECT_VERSION-$VARIANT"
 )
 # Inside the Nix FHS shell, host tools are built with gcc (Android clang
@@ -307,6 +370,24 @@ MAKE_ARGS=(
 [ -n "${WONDERFUL_FHS:-}" ] && MAKE_ARGS+=(HOSTCC=gcc HOSTCXX=g++)
 
 kconfig() { "$SRC/scripts/config" --file "$OUT/.config" "$@"; }
+
+# Warn about options from our fragments that olddefconfig silently dropped
+# (missing dependency, typo, or the symbol does not exist in this tree).
+check_config_fragment() { # check_config_fragment <file>
+	local line sym want got
+	while IFS= read -r line; do
+		if [[ "$line" =~ ^CONFIG_([A-Za-z0-9_]+)=(.*)$ ]]; then
+			sym="${BASH_REMATCH[1]}" want="${BASH_REMATCH[2]}"
+		elif [[ "$line" =~ ^#\ CONFIG_([A-Za-z0-9_]+)\ is\ not\ set$ ]]; then
+			sym="${BASH_REMATCH[1]}" want="n"
+		else
+			continue
+		fi
+		got="$(sed -n "s/^CONFIG_$sym=//p" "$OUT/.config")"
+		[ -z "$got" ] && got="n"
+		[ "$got" = "$want" ] || echo "${C_ERR}warning:${C_OFF} $1: CONFIG_$sym=$want did not stick (now: $got)" >&2
+	done <"$1"
+}
 
 configure() {
 	local f
@@ -320,6 +401,12 @@ configure() {
 	done < <(defconfig_fragments "$DEVICE" "$REGION")
 
 	$PERMISSIVE && kconfig --enable ALWAYS_PERMISSIVE
+	if [ -n "$UV_CMDLINE" ]; then
+		local cmdline
+		cmdline="$(sed -n 's/^CONFIG_CMDLINE="\(.*\)"$/\1/p' "$OUT/.config")"
+		kconfig --set-str CMDLINE "$cmdline$UV_CMDLINE"
+	fi
+	has_word "$EXPERIMENTAL" kswapd && echo "CONFIG_KSWAPD_CPU=0x0F" >>"$OUT/.config"
 
 	case "$ROOT" in
 	none) kconfig --disable KSU ;;
@@ -340,6 +427,8 @@ configure() {
 		for c in $SUSFS_CONFIGS; do kconfig --enable "$c"; done
 		# SUSFS v2 leaves unmounting to the root driver itself.
 		kconfig --disable KSU_SUSFS_TRY_UMOUNT
+		# Quiet by default; SUSFS logs every hidden path and mount.
+		kconfig --disable KSU_SUSFS_ENABLE_LOG
 	elif [ "$ROOT" = sukisu ]; then
 		kconfig --disable KSU_SUSFS
 	fi
@@ -350,6 +439,7 @@ configure() {
 	esac
 
 	make "${MAKE_ARGS[@]}" olddefconfig >/dev/null
+	check_config_fragment wonderful/wonderful.config
 
 	# Fail early if a requested option did not survive olddefconfig.
 	if [ "$ROOT" != none ]; then
@@ -395,6 +485,8 @@ Kernel:   $release
 Source:   $sha
 Root:     $ROOT ${DRIVER_REF:-}
 SUSFS:    $SUSFS
+Undervolt:${UV_CMDLINE:- none}
+Tuning:   ${EXPERIMENTAL:-default}
 SELinux:  $($PERMISSIVE && echo "always permissive" || echo "enforcing (ROM decides)")
 Built:    $(date -u +'%Y-%m-%d %H:%M UTC')
 EOF
@@ -406,6 +498,8 @@ EOF
 export ARCH=arm64
 export KBUILD_BUILD_USER="${KBUILD_BUILD_USER:-$(whoami)}"
 export KBUILD_BUILD_HOST="${KBUILD_BUILD_HOST:-wonderful}"
+# Reproducible version string: use the commit date, not the build time.
+export KBUILD_BUILD_TIMESTAMP="${KBUILD_BUILD_TIMESTAMP:-$(git log -1 --format=%cd --date=rfc 2>/dev/null || date -R)}"
 export "$(device_mach_var "$DEVICE" "$REGION")=y"
 
 if [ -L drivers/kernelsu ] || grep -q 'kernelsu' drivers/Makefile; then
@@ -424,6 +518,7 @@ $CLEAN && { info "Cleaning out/$DEVICE-$REGION"; rm -rf "$OUT"; }
 
 fetch_toolchain
 setup_root
+setup_experimental
 configure
 
 # dtb.img collects every .dtb in the build directory, so drop old ones.
@@ -431,7 +526,15 @@ rm -f "$OUT"/arch/arm64/boot/dts/exynos/*.dtb "$OUT/arch/arm64/boot/dtb.img"
 
 info "Building with $JOBS jobs (clang $(clang --version | head -1 | grep -o 'clang version [0-9.]*' | cut -d' ' -f3))"
 start=$SECONDS
-make "${MAKE_ARGS[@]}" -j"$JOBS"
+# Only what goes into the zip (the default target would also gzip Image).
+LOG="$OUT/build.log"
+EXTRA_ARGS=()
+$QUIET && EXTRA_ARGS+=(KCFLAGS=-w)
+# ccache speeds up rebuilds (with ThinLTO it caches the bitcode stage).
+command -v ccache >/dev/null && EXTRA_ARGS+=(CC="ccache clang")
+if ! make "${MAKE_ARGS[@]}" "${EXTRA_ARGS[@]}" -j"$JOBS" Image dtb.img 2>&1 | tee "$LOG"; then
+	die "build failed, see ${LOG#"$SRC"/}"
+fi
 [ -f "$OUT/arch/arm64/boot/Image" ] || die "build finished but arch/arm64/boot/Image is missing"
 [ -f "$OUT/arch/arm64/boot/dtb.img" ] || die "build finished but arch/arm64/boot/dtb.img is missing"
 ok "Kernel built in $(((SECONDS - start) / 60))m $(((SECONDS - start) % 60))s: $(strings "$OUT/arch/arm64/boot/Image" | grep -m1 'Linux version [0-9]' | cut -d' ' -f1-3)"

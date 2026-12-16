@@ -1,0 +1,13 @@
+diff --git a/drivers/net/wireless/bcmdhd_101_16/Makefile b/drivers/net/wireless/bcmdhd_101_16/Makefile
+index 319f60711..500f8a940 100755
+--- a/drivers/net/wireless/bcmdhd_101_16/Makefile
++++ b/drivers/net/wireless/bcmdhd_101_16/Makefile
+@@ -1984,6 +1984,8 @@ endif
+ 
+ #EXTRA_LDFLAGS += --strip-debug
+ 
++# Wonderful: no per-packet logging ring (a copy of every tx/rx packet).
++DHDCFLAGS := $(filter-out -DDHD_PKT_LOGGING,$(DHDCFLAGS))
+ EXTRA_CFLAGS += $(DHDCFLAGS) -DDHD_DEBUG
+ EXTRA_CFLAGS += -DDHD_COMPILED=\"$(src)\"
+ ifeq ($(objtree),.)

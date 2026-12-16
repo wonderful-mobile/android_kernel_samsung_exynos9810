@@ -1,0 +1,40 @@
+diff --git a/arch/arm64/boot/dts/exynos/exynos9810-crownlte_eur_open_26.dts b/arch/arm64/boot/dts/exynos/exynos9810-crownlte_eur_open_26.dts
+index 933f36e70..ee5b37179 100755
+--- a/arch/arm64/boot/dts/exynos/exynos9810-crownlte_eur_open_26.dts
++++ b/arch/arm64/boot/dts/exynos/exynos9810-crownlte_eur_open_26.dts
+@@ -4408,9 +4408,9 @@
+ 		booster_key@3 {
+ 			input_booster,label = "touch";
+ 			input_booster,type = <2>;	/* BOOSTER_DEVICE_TOUCH */
+-			/* Time table */
++			/* Time table (Wonderful: tail 500 -> 300 ms) */
+ 			input_booster,head_time = <130>;
+-			input_booster,tail_time = <500>;
++			input_booster,tail_time = <300>;
+ 
+ 			/* Frequency table */
+ 			/* for level	:	Head, Tail */
+@@ -4439,12 +4439,12 @@
+ 
+ 				resource@5 {
+ 					resource,label = "hmp";
+-					resource,value = <1 1>;
++					resource,value = <1 0>;
+ 				};
+ 
+ 				resource@6 {
+ 					resource,label = "ucc";
+-					resource,value = <1 1>;
++					resource,value = <1 0>;
+ 				};
+ 			};
+ 		};
+@@ -4452,7 +4452,7 @@
+ 			input_booster,label = "multitouch";
+ 			input_booster,type = <3>;	/* BOOSTER_DEVICE_MULTITOUCH */
+ 			/* Time table */
+-			input_booster,head_time = <1000>;
++			input_booster,head_time = <400>;
+ 			input_booster,tail_time = <500>;
+ 
+ 			/* Frequency table */

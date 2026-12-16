@@ -19,7 +19,7 @@ let
       ncurses ncurses.dev zlib zlib.dev libxml2 cpio lz4 kmod
       gcc binutils glibc glibc.dev
       # scripts and packaging
-      git curl wget gnutar gzip xz zip unzip which file rsync
+      git curl wget gnutar gzip xz zip unzip which file rsync ccache
     ];
 
     profile = ''

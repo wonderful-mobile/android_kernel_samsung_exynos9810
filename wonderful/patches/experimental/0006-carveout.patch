@@ -1,0 +1,70 @@
+diff --git a/arch/arm64/boot/dts/exynos/exynos9810-crownlte_eur_open_26.dts b/arch/arm64/boot/dts/exynos/exynos9810-crownlte_eur_open_26.dts
+index 933f36e70..10c68ca14 100755
+--- a/arch/arm64/boot/dts/exynos/exynos9810-crownlte_eur_open_26.dts
++++ b/arch/arm64/boot/dts/exynos/exynos9810-crownlte_eur_open_26.dts
+@@ -85,51 +85,21 @@
+ 			id = <0xb>;
+ 		};
+ 
+-		exynos_ss {
+-			compatible = "exynos,exynos_ss";
+-			reg = <0x0 0xfda00000 0x1c08000>;
+-			#address-cells = <0x2>;
+-			#size-cells = <0x1>;
+-
+-			header {
+-				compatible = "exynos_ss,header";
+-				reg = <0x0 0xfda00000 0x10000>;
+-			};
+-
+-			log_kernel {
+-				compatible = "exynos_ss,log_kernel";
+-				reg = <0x0 0xfda10000 0x200000>;
+-			};
+-
+-			log_platform {
+-				compatible = "exynos_ss,log_platform";
+-				reg = <0x0 0xfdc10000 0x400000>;
+-			};
+-
+-			log_sfr {
+-				compatible = "exynos_ss,log_sfr";
+-				reg = <0x0 0xfe010000 0x200000>;
+-			};
+-
+-			log_cachedump {
+-				compatible = "exynos_ss,log_cachedump";
+-				reg = <0x0 0xfe210000 0xa00000>;
+-			};
+-
+-			log_etm {
+-				compatible = "exynos_ss,log_etm";
+-				reg = <0x0 0xfec10000 0x100000>;
+-			};
+-
+-			log_pstore {
+-				compatible = "exynos_ss,log_pstore";
+-				reg = <0x0 0xfed10000 0x8000>;
+-			};
++		exynos_ss_header {
++			/* Wonderful: EXYNOS_SNAPSHOT is off; keep only the header the
++			 * bootloader knows, give ~26 MB back to Linux and use 2 MB for
++			 * ramoops (last_kmsg / pstore). */
++			reg = <0x0 0xfda00000 0x10000>;
++			no-map;
++		};
+ 
+-			log_kevents {
+-				compatible = "exynos_ss,log_kevents";
+-				reg = <0x0 0xfed18000 0x800000>;
+-			};
++		ramoops@fda10000 {
++			compatible = "ramoops";
++			reg = <0x0 0xfda10000 0x200000>;
++			record-size = <0x40000>;
++			console-size = <0x100000>;
++			pmsg-size = <0x40000>;
++			ftrace-size = <0x0>;
+ 		};
+ 
+ 		fimc_is_lib {

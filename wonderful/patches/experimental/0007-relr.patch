@@ -1,0 +1,23 @@
+diff --git a/arch/Kconfig b/arch/Kconfig
+index b955c9d20..0060fcb9c 100644
+--- a/arch/Kconfig
++++ b/arch/Kconfig
+@@ -221,6 +221,18 @@ config GENERIC_SMP_IDLE_THREAD
+ config GENERIC_IDLE_POLL_SETUP
+        bool
+ 
++config ARCH_HAS_RELR
++	bool
++
++config RELR
++	bool "Use RELR relocation packing"
++	depends on ARCH_HAS_RELR && TOOLS_SUPPORT_RELR
++	default y
++	help
++	  Store the kernel's dynamic relocations in the RELR relocation
++	  packing format (needs ld.lld). The Makefile, linker script and
++	  head.S already support it; only these Kconfig entries were missing.
++
+ config ARCH_HAS_SET_MEMORY
+ 	bool
+ 
