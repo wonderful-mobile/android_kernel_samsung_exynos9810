@@ -387,7 +387,10 @@ static ssize_t store_##type##_percent								\
 	if (!sscanf(buf, "%d", &input))								\
 		return -EINVAL;									\
 												\
-	if (input < -100 || input > 100)							\
+	/* Wonderful: the value goes to ACPM as a voltage margin in uV, the	\
+	 * same unit as the big=/lit=/mif= boot options; it was limited to	\
+	 * +-100 (uV), which made the knob useless. Allow +-100 mV. */		\
+	if (input < -100000 || input > 100000)						\
 		return -EINVAL;									\
 												\
 	vclk_id = get_vclk_id_from_margin_id(margin_id);					\
