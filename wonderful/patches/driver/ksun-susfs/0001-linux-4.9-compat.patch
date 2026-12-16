@@ -1,0 +1,71 @@
+diff --git a/kernel/compat/kernel_compat.c b/kernel/compat/kernel_compat.c
+index 6deb054f..634421f5 100644
+--- a/kernel/compat/kernel_compat.c
++++ b/kernel/compat/kernel_compat.c
+@@ -142,8 +142,8 @@ static void *__kvmalloc(size_t size, gfp_t flags)
+ 
+ 	/* do not attempt kmalloc if we need more than 16 pages at once */
+ 	if (size <= (16 * PAGE_SIZE))
+-		buffer = kmalloc(size, flags | GFP_NOIO | __GFP_NOWARN);
+-	if (!buffer) {
++		buffer = kmalloc(size, flags | __GFP_NOWARN);
++	if (!buffer && (flags & __GFP_DIRECT_RECLAIM)) {
+ 		if (flags & __GFP_ZERO)
+ 			buffer = vzalloc(size);
+ 		else
+diff --git a/kernel/compat/kernel_compat.h b/kernel/compat/kernel_compat.h
+index 95c95eb6..f901f182 100644
+--- a/kernel/compat/kernel_compat.h
++++ b/kernel/compat/kernel_compat.h
+@@ -2,6 +2,7 @@
+ #define __KSU_H_KERNEL_COMPAT
+ 
+ #include <linux/fs.h>
++#include <linux/vmalloc.h>
+ #include <linux/version.h>
+ #include <linux/task_work.h>
+ #include "ss/policydb.h"
+@@ -68,20 +69,25 @@ extern void *ksu_compat_kvrealloc(const void *p, size_t oldsize, size_t newsize,
+ static inline void *ksu_kvmalloc(size_t size, gfp_t flags)
+ {
+ 	void *buf = kmalloc(size, flags);
+-	if (!buf)
+-		buf = vmalloc(size);
+-	
++	/* vmalloc may sleep; never fall back from an atomic allocation. */
++	if (!buf && (flags & __GFP_DIRECT_RECLAIM))
++		buf = (flags & __GFP_ZERO) ? vzalloc(size) : vmalloc(size);
+ 	return buf;
+ }
+ 
+ static inline void ksu_kvfree(const void *buf)
+ {
+-	if (is_vmalloc_addr(buf))
+-		vfree(buf);
+-	else
++	if (!is_vmalloc_addr(buf)) {
+ 		kfree(buf);
++		return;
++	}
++	if (in_atomic() || irqs_disabled())
++		vfree_atomic(buf);
++	else
++		vfree(buf);
+ }
+ #define kvmalloc ksu_kvmalloc
++#define kvcalloc(n, size, flags) kcalloc((n), (size), (flags))
+ #define kvfree ksu_kvfree
+ #endif
+ 
+diff --git a/kernel/runtime/boot_event.c b/kernel/runtime/boot_event.c
+index fb44d971..23a32046 100644
+--- a/kernel/runtime/boot_event.c
++++ b/kernel/runtime/boot_event.c
+@@ -66,6 +66,6 @@ void on_boot_completed(void)
+ {
+     ksu_boot_completed = true;
+     pr_info("on_boot_completed!\n");
+-    track_throne(true);
++    track_throne(false);
+     ksu_avc_spoof_late_init();
+ }
