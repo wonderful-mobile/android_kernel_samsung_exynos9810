@@ -1,0 +1,12 @@
+Ported from: https://github.com/JackA1ltman/NonGKI_Kernel_Build_2nd (mainline)
+             Patches/Patch/susfs_patch_to_4.9.patch (SUSFS v2.4.0)
+Base:        wonderful-kernel-exynos9810 "wonderful" branch (duhansysl DS-ACK
+             4.9.337, eb70e1916 + Wonderful tooling)
+Local fixes: fs/proc/cmdline.c: both hunks re-placed by hand (fuzz put them
+             inside the enum and the file_operations struct)
+             fs/namespace.c: "copy_flags |= CL_COPY_MNT_NS" moved back into
+             copy_mnt_ns() (fuzz put it inside do_mount's RKP branch)
+             fs/proc/task_mmu.c: dropped a whitespace-only hunk for code
+             this tree does not have (jit-zygote-cache hiding)
+             Other fuzzed hunks reviewed; they target the non-RKP paths,
+             which is what this kernel builds (CONFIG_RKP_NS_PROT is off).

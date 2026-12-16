@@ -162,3 +162,5 @@ drivers/kernelsu/*
 # Wonderful build output
 /out/
 /dist/
+!/wonderful/patches/
+!/wonderful/patches/**/*.patch

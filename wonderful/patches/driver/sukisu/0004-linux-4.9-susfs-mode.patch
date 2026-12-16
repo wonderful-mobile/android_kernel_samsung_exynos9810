@@ -1,0 +1,38 @@
+diff --git a/kernel/Makefile b/kernel/Makefile
+index bbbcbde8..41f681a9 100644
+--- a/kernel/Makefile
++++ b/kernel/Makefile
+@@ -22,7 +22,9 @@ MDIR    := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
+ 
+ # ===== preinit runner =====
+ KSU_UAPI_INC := $(objtree)/usr/include
+-ifneq ($(wildcard $(KSU_UAPI_INC)/linux/unistd.h),)
++# The runner needs Linux 5.3+ UAPI (clone3, linux/mount.h); older kernels
++# use the KSU_NO_PREINIT path.
++ifneq ($(wildcard $(KSU_UAPI_INC)/linux/mount.h),)
+ ksu-y += preinit/preinit.o preinit/blob.o
+ 
+ KSU_RUNNER_CFLAGS := $(CLANG_FLAGS) -std=gnu11 -Os -Wall \
+diff --git a/kernel/kernel_compat.h b/kernel/kernel_compat.h
+index d3c19b4a..65411b9a 100644
+--- a/kernel/kernel_compat.h
++++ b/kernel/kernel_compat.h
+@@ -287,6 +287,18 @@ __weak void groups_sort(struct group_info *group_info)
+ #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)
+ #define KSU_CAN_USE_CPU_SPOOF
+ #endif
++
++/* Linux 4.9 keeps current_sid() private to security/selinux/hooks.c. */
++#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 14, 0)
++#include "objsec.h"
++static inline u32 ksu_current_sid(void)
++{
++    const struct task_security_struct *tsec = current_security();
++
++    return tsec->sid;
++}
++#define current_sid ksu_current_sid
++#endif
+ #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)
+ #define KSU_CAN_USE_KPM
+ #endif
