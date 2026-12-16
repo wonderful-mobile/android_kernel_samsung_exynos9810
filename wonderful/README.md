@@ -18,6 +18,26 @@ The flashable zip ends up in `dist/`, one per phone model (e.g.
 replaces the kernel and the device tree image inside your current boot image,
 so the ramdisk and any Magisk/root setup in it stay untouched.
 
+## Tuning and testing options
+
+```bash
+./build.sh --root ksun --experimental            # default experimental set
+./build.sh --root ksun --experimental=touch,gpu  # only some items
+./build.sh --root ksun --experimental=relr       # items that are never default
+./build.sh --root ksun --undervolt big=-12500,lit=-12500
+```
+
+- `--experimental` items need testing on the phone: `touch`, `gpu`, `mif`,
+  `boost` (Note9 device tree), `wifi`, `kswapd`, `inline`, and, only when named,
+  `carveout` (frees ~26 MB, adds ramoops for last_kmsg) and `relr`.
+  Test one or two at a time so a problem points at its cause.
+- `--undervolt` values are microvolts per domain (`big lit mif g3d int`). Start
+  small (-12500) and raise step by step; every chip is different. At runtime,
+  `/sys/power/percent_margin/*_margin_percent` takes the same microvolt values.
+- Compiler output is in `out/<device>-<region>/build.log`; `--quiet` hides
+  warnings on screen. The build warns if an option from `wonderful.config`
+  does not survive `olddefconfig`.
+
 ## Files
 
 | Path | What it is |
@@ -27,6 +47,7 @@ so the ramdisk and any Magisk/root setup in it stay untouched.
 | `../shell.nix` | Build environment (works on NixOS and any distro with Nix) |
 | `device.conf` | Supported phones, regions, defconfig fragments, root managers |
 | `wonderful.config` | Wonderful's own kernel config changes, applied last |
+| `patches/experimental/` | Opt-in tuning patches (`--experimental`) |
 | `anykernel.sh` | AnyKernel3 install script (checks the model before flashing) |
 | `patches/susfs/<kver>/` | SUSFS ported to this kernel |
 | `patches/root/<root>/` | Hook changes a root manager needs (without SUSFS) |
