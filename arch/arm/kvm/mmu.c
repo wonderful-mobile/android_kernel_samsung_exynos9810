@@ -1095,6 +1095,18 @@ static bool transparent_hugepage_adjust(kvm_pfn_t *pfnp, phys_addr_t *ipap)
 
 static bool kvm_is_write_fault(struct kvm_vcpu *vcpu)
 {
+	if (kvm_vcpu_dabt_iss1tw(vcpu)) {
+		/*
+		 * For a stage-2 fault during a stage-1 page table walk,
+		 * ESR_EL2.WnR reflects the guest access rather than the walk
+		 * itself. Only a stage-2 permission fault indicates a walk
+		 * write (hardware AF/DBM update); translation faults on RO
+		 * memslots (e.g. EDK2 initial page tables in pflash0) must
+		 * be mapped read-only rather than sent to io_mem_abort().
+		 */
+		return kvm_vcpu_trap_get_fault_type(vcpu) == FSC_PERM;
+	}
+
 	if (kvm_vcpu_trap_is_iabt(vcpu))
 		return false;
 
@@ -1493,6 +1505,13 @@ int kvm_handle_guest_abort(struct kvm_vcpu *vcpu, struct kvm_run *run)
 		if (is_iabt) {
 			/* Prefetch Abort on I/O address */
 			kvm_inject_pabt(vcpu, kvm_vcpu_get_hfar(vcpu));
+			ret = 1;
+			goto out_unlock;
+		}
+
+		if (kvm_vcpu_dabt_iss1tw(vcpu)) {
+			/* S1PTW on unmapped/RO backing cannot be MMIO-emulated */
+			kvm_inject_dabt(vcpu, kvm_vcpu_get_hfar(vcpu));
 			ret = 1;
 			goto out_unlock;
 		}
