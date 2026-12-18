@@ -287,6 +287,13 @@ config NET_SCH_FQ
 
 	  If unsure, say N.
 
+config DEFAULT_FQ
+	bool "Use Fair Queue (fq) as default qdisc"
+	depends on NET_SCH_FQ=y
+	help
+	  Set fq as the system default queuing discipline at boot so TCP BBR
+	  gets fair-queue pacing out of the box.
+
 config NET_SCH_HHF
 	tristate "Heavy-Hitter Filter (HHF)"
 	help

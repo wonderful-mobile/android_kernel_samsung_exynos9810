@@ -25,6 +25,7 @@
 #include <asm/kvm_arm.h>
 #include <asm/kvm_asm.h>
 #include <asm/ptrace.h>
+#include <asm/sysreg.h>
 #include <asm/virt.h>
 
 	.text
@@ -85,8 +86,47 @@ el1_sync:
 	mov	x1, x3
 	br	x4				// no return
 
+#ifdef CONFIG_EXYNOS_KVM_EL2
+3:	cmp	x0, #HVC_EXYNOS_EL2_REINIT
+	b.ne	4f
+	mov_q	x0, (SCTLR_EL2_RES1 | ENDIAN_SET_EL2)
+	msr	sctlr_el2, x0
+	mov_q	x0, HCR_HOST_NVHE_FLAGS
+	msr	hcr_el2, x0
+	isb
+	mrs	x0, cnthctl_el2
+	orr	x0, x0, #3			// Enable EL1 physical timers
+	msr	cnthctl_el2, x0
+	msr	cntvoff_el2, xzr		// Clear virtual offset
+	mrs	x0, midr_el1
+	mrs	x1, mpidr_el1
+	msr	vpidr_el2, x0
+	msr	vmpidr_el2, x1
+#ifdef CONFIG_COMPAT
+	msr	hstr_el2, xzr			// Disable CP15 traps to EL2
+#endif
+	mrs	x0, id_aa64dfr0_el1
+	sbfx	x0, x0, #8, #4
+	cmp	x0, #1
+	b.lt	5f
+	mrs	x0, pmcr_el0
+	ubfx	x0, x0, #11, #5
+5:
+	csel	x0, xzr, x0, lt
+	msr	mdcr_el2, x0
+	msr	vttbr_el2, xzr
+	mov	x0, #0x33ff
+	msr	cptr_el2, x0
+	mrs	x0, vbar_el2
+	isb
+	b	9f
+
+	/* Someone called kvm_call_hyp() against the hyp-stub... */
+4:	mov	x0, #ARM_EXCEPTION_HYP_GONE
+#else
 	/* Someone called kvm_call_hyp() against the hyp-stub... */
 3:	mov	x0, #ARM_EXCEPTION_HYP_GONE
+#endif
 
 9:	eret
 ENDPROC(el1_sync)

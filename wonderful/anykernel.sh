@@ -46,4 +46,12 @@ esac;
 # patched into it) is left exactly as it is.
 split_boot;
 flash_boot;
+
+# Publish root-only build metadata for Wonderful Kernel Manager (zero Play Integrity exposure).
+if [ -f "$home/build_info" ] && [ -d /data/adb ]; then
+  mkdir -p /data/adb/wonderful 2>/dev/null;
+  cp -f "$home/build_info" /data/adb/wonderful/build_info 2>/dev/null &&
+    chmod 0600 /data/adb/wonderful/build_info 2>/dev/null &&
+    ui_print "Installed Wonderful build_info";
+fi;
 ## end boot install

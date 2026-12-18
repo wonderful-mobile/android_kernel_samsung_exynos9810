@@ -180,6 +180,10 @@ static struct device_attribute sec_battery_attrs[] = {
 	SEC_BATTERY_ATTR(batt_jig_gpio),
 	SEC_BATTERY_ATTR(ext_event),
 	SEC_BATTERY_ATTR(batt_full_capacity),
+	SEC_BATTERY_ATTR(bypass_charging),
+	SEC_BATTERY_ATTR(charge_current_limit_ma),
+	SEC_BATTERY_ATTR(charge_voltage_limit_mv),
+	SEC_BATTERY_ATTR(charge_stop_level),
 };
 
 
@@ -1171,6 +1175,23 @@ ssize_t sec_bat_show_attrs(struct device *dev,
 	case BATT_FULL_CAPACITY:
 		pr_info("%s: BATT_FULL_CAPACITY = %d\n", __func__, battery->batt_full_capacity);
 		i += scnprintf(buf + i, PAGE_SIZE - i, "%d\n", battery->batt_full_capacity);
+		break;
+	case BYPASS_CHARGING:
+		i += scnprintf(buf + i, PAGE_SIZE - i, "%d\n",
+			battery->wonderful_bypass_charging ? 1 : 0);
+		break;
+	case CHARGE_CURRENT_LIMIT_MA:
+		i += scnprintf(buf + i, PAGE_SIZE - i, "%d\n",
+			battery->wonderful_charge_current_limit_ma);
+		break;
+	case CHARGE_VOLTAGE_LIMIT_MV:
+		i += scnprintf(buf + i, PAGE_SIZE - i, "%d\n",
+			battery->wonderful_charge_voltage_limit_mv);
+		break;
+	case CHARGE_STOP_LEVEL:
+		i += scnprintf(buf + i, PAGE_SIZE - i, "%d\n",
+			(battery->batt_full_capacity >= 50 && battery->batt_full_capacity <= 100) ?
+				battery->batt_full_capacity : 100);
 		break;
 	default:
 		i = -EINVAL;
@@ -2445,6 +2466,73 @@ ssize_t sec_bat_store_attrs(
 			}
 			ret = count;
 		}
+		break;
+	case BYPASS_CHARGING:
+	{
+		bool enable;
+
+		if (kstrtobool(buf, &enable))
+			return -EINVAL;
+
+		battery->wonderful_bypass_charging = enable;
+		if (!is_nocharge_type(battery->cable_type)) {
+			if (enable) {
+				sec_bat_set_charge(battery, SEC_BAT_CHG_MODE_CHARGING_OFF);
+			} else if (battery->health == POWER_SUPPLY_HEALTH_GOOD &&
+				   !is_slate_mode(battery) &&
+				   !(battery->misc_event & BATT_MISC_EVENT_FULL_CAPACITY) &&
+				   !(battery->current_event & SEC_BAT_CURRENT_EVENT_CHARGE_DISABLE)) {
+				sec_bat_set_charge(battery, SEC_BAT_CHG_MODE_CHARGING);
+			}
+		}
+		power_supply_changed(battery->psy_bat);
+		wake_lock(&battery->monitor_wake_lock);
+		queue_delayed_work(battery->monitor_wqueue, &battery->monitor_work, 0);
+		ret = count;
+		break;
+	}
+	case CHARGE_CURRENT_LIMIT_MA:
+		if (kstrtoint(buf, 0, &x))
+			return -EINVAL;
+		if (x != 0 && (x < 500 || x > 9000))
+			return -EINVAL;
+		battery->wonderful_charge_current_limit_ma = x;
+		sec_bat_set_charging_current(battery);
+		power_supply_changed(battery->psy_bat);
+		ret = count;
+		break;
+	case CHARGE_VOLTAGE_LIMIT_MV:
+	{
+		int base_fv;
+
+		if (kstrtoint(buf, 0, &x))
+			return -EINVAL;
+		if (x != 0 && (x < 3900 || x > 4400))
+			return -EINVAL;
+		battery->wonderful_charge_voltage_limit_mv = x;
+#if defined(CONFIG_BATTERY_SWELLING)
+		base_fv = battery->swelling_mode ?
+			battery->pdata->swelling_drop_float_voltage :
+			battery->pdata->chg_float_voltage;
+#else
+		base_fv = battery->pdata->chg_float_voltage;
+#endif
+		value.intval = sec_bat_effective_float_voltage(battery, base_fv);
+		psy_do_property(battery->pdata->charger_name, set,
+			POWER_SUPPLY_PROP_VOLTAGE_MAX, value);
+		power_supply_changed(battery->psy_bat);
+		ret = count;
+		break;
+	}
+	case CHARGE_STOP_LEVEL:
+		if (kstrtoint(buf, 0, &x))
+			return -EINVAL;
+		if (x < 50 || x > 100)
+			return -EINVAL;
+		battery->batt_full_capacity = x;
+		wake_lock(&battery->monitor_wake_lock);
+		queue_delayed_work(battery->monitor_wqueue, &battery->monitor_work, 0);
+		ret = count;
 		break;
 	default:
 		ret = -EINVAL;

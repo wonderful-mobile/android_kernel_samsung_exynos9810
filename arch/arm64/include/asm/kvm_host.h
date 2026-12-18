@@ -77,6 +77,10 @@ struct kvm_arch {
 
 	/* Mandated version of PSCI */
 	u32 psci_version;
+#ifdef CONFIG_EXYNOS_KVM_EL2
+	/* Uniform MIDR exposed via VPIDR_EL2 to guests across big.LITTLE */
+	u32 vpidr;
+#endif
 };
 
 #define KVM_NR_MEM_OBJS     40

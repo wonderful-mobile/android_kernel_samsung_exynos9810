@@ -35,6 +35,9 @@
 #include "trace.h"
 
 #include <asm/uaccess.h>
+#ifdef CONFIG_EXYNOS_KVM_EL2
+#include <asm/cpu.h>
+#endif
 #include <asm/ptrace.h>
 #include <asm/mman.h>
 #include <asm/tlbflush.h>
@@ -129,6 +132,10 @@ int kvm_arch_init_vm(struct kvm *kvm, unsigned long type)
 	ret = kvm_alloc_stage2_pgd(kvm);
 	if (ret)
 		goto out_fail_alloc;
+
+#ifdef CONFIG_EXYNOS_KVM_EL2
+	kvm->arch.vpidr = per_cpu(cpu_data, 0).reg_midr;
+#endif
 
 	ret = create_hyp_mappings(kvm, kvm + 1, PAGE_HYP);
 	if (ret)

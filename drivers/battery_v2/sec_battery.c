@@ -872,6 +872,11 @@ int sec_bat_set_charging_current(struct sec_battery_info *battery)
 		}
 	}
 
+	/* Wonderful Kernel: apply user charging current cap after thermal/swelling checks */
+	if (battery->wonderful_charge_current_limit_ma > 0 &&
+	    charging_current > battery->wonderful_charge_current_limit_ma)
+		charging_current = battery->wonderful_charge_current_limit_ma;
+
 	/* In wireless charging, must be set charging current before input current. */
 	if (is_wireless_type(battery->cable_type) &&
 		battery->charging_current != charging_current) {
@@ -925,6 +930,19 @@ int sec_bat_set_charging_current(struct sec_battery_info *battery)
 	return 0;
 }
 
+int sec_bat_effective_float_voltage(struct sec_battery_info *battery, int target)
+{
+	int limit = battery->wonderful_charge_voltage_limit_mv;
+	int conv = battery->pdata->chg_float_voltage_conv ? : 1;
+	int scaled_limit;
+
+	if (limit <= 0)
+		return target;
+
+	scaled_limit = limit * conv;
+	return (target > scaled_limit) ? scaled_limit : target;
+}
+
 int sec_bat_set_charge(struct sec_battery_info *battery,
 			int chg_mode)
 {
@@ -936,9 +954,10 @@ int sec_bat_set_charge(struct sec_battery_info *battery,
 		return 0;
 
 	if ((battery->current_event & SEC_BAT_CURRENT_EVENT_CHARGE_DISABLE ||
-		battery->misc_event & BATT_MISC_EVENT_FULL_CAPACITY) &&
+		battery->misc_event & BATT_MISC_EVENT_FULL_CAPACITY ||
+		battery->wonderful_bypass_charging) &&
 		(chg_mode == SEC_BAT_CHG_MODE_CHARGING)) {
-		dev_info(battery->dev, "%s: charge disable by HMT or SOC\n", __func__);
+		dev_info(battery->dev, "%s: charge disable by HMT, SOC or bypass\n", __func__);
 		chg_mode = SEC_BAT_CHG_MODE_CHARGING_OFF;
 	}
 
@@ -1601,7 +1620,8 @@ static void sec_bat_swelling_check(struct sec_battery_info *battery)
 			}
 			sec_bat_set_charge(battery, SEC_BAT_CHG_MODE_CHARGING);
 			/* restore 4.4V float voltage */
-			val.intval = battery->pdata->swelling_normal_float_voltage;
+			val.intval = sec_bat_effective_float_voltage(battery,
+				battery->pdata->swelling_normal_float_voltage);
 			psy_do_property(battery->pdata->charger_name, set,
 					POWER_SUPPLY_PROP_VOLTAGE_MAX, val);
 #if defined(CONFIG_BATTERY_CISD)
@@ -1615,7 +1635,8 @@ static void sec_bat_swelling_check(struct sec_battery_info *battery)
 			battery->charging_mode = SEC_BATTERY_CHARGING_1ST;
 			en_rechg = true;
 			/* change drop float voltage */
-			val.intval = battery->pdata->swelling_drop_float_voltage;
+			val.intval = sec_bat_effective_float_voltage(battery,
+				battery->pdata->swelling_drop_float_voltage);
 			psy_do_property(battery->pdata->charger_name, set,
 					POWER_SUPPLY_PROP_VOLTAGE_MAX, val);
 			/* set charging enable */
@@ -1668,7 +1689,8 @@ static bool sec_bat_set_aging_step(struct sec_battery_info *battery, int step)
 	battery->pdata->swelling_normal_float_voltage =
 		battery->pdata->chg_float_voltage;
 	if (!battery->swelling_mode) {
-		value.intval = battery->pdata->chg_float_voltage;
+		value.intval = sec_bat_effective_float_voltage(battery,
+			battery->pdata->chg_float_voltage);
 		psy_do_property(battery->pdata->charger_name, set,
 			POWER_SUPPLY_PROP_VOLTAGE_MAX, value);
 	}
@@ -2083,7 +2105,8 @@ static bool sec_bat_temperature_check(
 			} else {
 				union power_supply_propval val = {0, };
 				/* restore 4.4V float voltage */
-				val.intval = battery->pdata->swelling_normal_float_voltage;
+				val.intval = sec_bat_effective_float_voltage(battery,
+					battery->pdata->swelling_normal_float_voltage);
 				psy_do_property(battery->pdata->charger_name, set,
 						POWER_SUPPLY_PROP_VOLTAGE_MAX, val);
 				/* turn on charger by cable type */

@@ -148,11 +148,18 @@ static void __hyp_text __activate_vm(struct kvm_vcpu *vcpu)
 {
 	struct kvm *kvm = kern_hyp_va(vcpu->kvm);
 	write_sysreg(kvm->arch.vttbr, vttbr_el2);
+#ifdef CONFIG_EXYNOS_KVM_EL2
+	if (kvm->arch.vpidr)
+		write_sysreg(kvm->arch.vpidr, vpidr_el2);
+#endif
 }
 
 static void __hyp_text __deactivate_vm(struct kvm_vcpu *vcpu)
 {
 	write_sysreg(0, vttbr_el2);
+#ifdef CONFIG_EXYNOS_KVM_EL2
+	write_sysreg(read_sysreg(midr_el1), vpidr_el2);
+#endif
 }
 
 static void __hyp_text __vgic_save_state(struct kvm_vcpu *vcpu)

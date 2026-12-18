@@ -56,6 +56,17 @@ config KVM_ARM_PMU
 	  Adds support for a virtual Performance Monitoring Unit (PMU) in
 	  virtual machines.
 
+config EXYNOS_KVM_EL2
+	bool "Bootstrap EL2 hyp-stub via Samsung Exynos EL3 SMC (0xC2000400)"
+	depends on KVM && ARCH_EXYNOS && !UH && !TIMA
+	default y
+	---help---
+	  Samsung Exynos bootloaders drop Linux to EL1 and reserve EL2 for
+	  Knox uH/RKP. When uH/TIMA are disabled, invoke the EL3 monitor's
+	  0xC2000400/0xC2000401 SMC interface once during primary boot to
+	  install Linux's __hyp_stub_vectors in EL2 so KVM can initialize.
+	  Falls back safely to EL1 if EL3 rejects the call.
+
 source drivers/vhost/Kconfig
 
 endif # VIRTUALIZATION

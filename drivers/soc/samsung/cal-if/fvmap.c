@@ -5,6 +5,7 @@
 #include <linux/debugfs.h>
 #include <linux/uaccess.h>
 #include <linux/kobject.h>
+#include <linux/sysfs.h>
 #include <soc/samsung/cal-if.h>
 
 #include "fvmap.h"
@@ -14,6 +15,8 @@
 
 #define FVMAP_SIZE		(SZ_8K)
 #define STEP_UV			(6250)
+#define FVMAP_MARGIN_MIN_UV	(-100000)
+#define FVMAP_MARGIN_MAX_UV	(50000)
 
 void __iomem *fvmap_base;
 void __iomem *sram_fvmap_base;
@@ -441,6 +444,196 @@ static const struct attribute_group percent_margin_group = {
 	.attrs = percent_margin_attrs,
 };
 
+struct wonderful_margin_attr {
+	struct kobj_attribute attr;
+	unsigned int margin_id;
+};
+
+static ssize_t wonderful_margin_show(struct kobject *kobj,
+				     struct kobj_attribute *attr, char *buf)
+{
+	struct wonderful_margin_attr *mattr =
+		container_of(attr, struct wonderful_margin_attr, attr);
+
+	if (mattr->margin_id >= MAX_MARGIN_ID)
+		return -EINVAL;
+
+	return scnprintf(buf, PAGE_SIZE, "%d\n",
+			 percent_margin_table[mattr->margin_id]);
+}
+
+static ssize_t wonderful_margin_store(struct kobject *kobj,
+				      struct kobj_attribute *attr,
+				      const char *buf, size_t count)
+{
+	struct wonderful_margin_attr *mattr =
+		container_of(attr, struct wonderful_margin_attr, attr);
+	int val, vclk_id;
+
+	if (mattr->margin_id >= MAX_MARGIN_ID)
+		return -EINVAL;
+
+	if (kstrtoint(buf, 10, &val))
+		return -EINVAL;
+
+	if (val < FVMAP_MARGIN_MIN_UV || val > FVMAP_MARGIN_MAX_UV)
+		return -EINVAL;
+	if (val != 0 && abs(val) < STEP_UV)
+		return -EINVAL;
+
+	vclk_id = get_vclk_id_from_margin_id(mattr->margin_id);
+	if (vclk_id < 0)
+		return vclk_id;
+
+	val = (val / STEP_UV) * STEP_UV;
+	percent_margin_table[mattr->margin_id] = val;
+	cal_dfs_set_volt_margin(vclk_id | ACPM_VCLK_TYPE, val);
+
+	return count;
+}
+
+static ssize_t wonderful_fv_table_show(struct kobject *kobj,
+				       struct kobj_attribute *attr, char *buf)
+{
+	struct wonderful_margin_attr *mattr =
+		container_of(attr, struct wonderful_margin_attr, attr);
+	struct fvmap_header *hdr = fvmap_base;
+	struct rate_volt_header *boot_tbl;
+	struct rate_volt_header __iomem *sram_tbl;
+	unsigned int vclk_id;
+	int idx, size, j;
+	ssize_t len = 0;
+
+	if (!fvmap_base || !sram_fvmap_base)
+		return -ENODEV;
+
+	idx = get_vclk_id_from_margin_id(mattr->margin_id);
+	size = cmucal_get_list_size(ACPM_VCLK_TYPE);
+	if (idx < 0 || idx >= size)
+		return -EINVAL;
+
+	vclk_id = idx | ACPM_VCLK_TYPE;
+	boot_tbl = fvmap_base + hdr[idx].o_ratevolt;
+	sram_tbl = sram_fvmap_base + hdr[idx].o_ratevolt;
+
+	len += scnprintf(buf + len, PAGE_SIZE - len,
+			 "min_khz=%u max_khz=%u margin_uv=%d\n",
+			 vclk_get_min_freq(vclk_id),
+			 vclk_get_max_freq(vclk_id),
+			 percent_margin_table[mattr->margin_id]);
+
+	for (j = 0; j < hdr[idx].num_of_lv && len < PAGE_SIZE; j++) {
+		u32 sram_volt = readl_relaxed(&sram_tbl->table[j].volt);
+
+		len += scnprintf(buf + len, PAGE_SIZE - len, "%u %u %u\n",
+				 boot_tbl->table[j].rate,
+				 boot_tbl->table[j].volt,
+				 sram_volt);
+	}
+
+	return len;
+}
+
+static ssize_t wonderful_info_show(struct kobject *kobj,
+				   struct kobj_attribute *attr, char *buf)
+{
+	return scnprintf(buf, PAGE_SIZE,
+		"soc=exynos9810\n"
+		"step_uv=%d\n"
+		"min_margin_uv=%d\n"
+		"max_margin_uv=%d\n"
+		"domains=lit big g3d mif int cam intcam disp fsys0 aud iva score cp\n",
+		STEP_UV, FVMAP_MARGIN_MIN_UV, FVMAP_MARGIN_MAX_UV);
+}
+
+static struct kobj_attribute wonderful_info_attr =
+	__ATTR(info, 0444, wonderful_info_show, NULL);
+
+#define DEFINE_WONDERFUL_DOMAIN(__name, __id)				\
+static struct wonderful_margin_attr w_margin_##__name = {		\
+	.attr = __ATTR(__name, 0644, wonderful_margin_show,		\
+		       wonderful_margin_store),				\
+	.margin_id = __id,						\
+};									\
+static struct wonderful_margin_attr w_fv_##__name = {			\
+	.attr = __ATTR(__name, 0444, wonderful_fv_table_show, NULL),	\
+	.margin_id = __id,						\
+}
+
+DEFINE_WONDERFUL_DOMAIN(lit, MARGIN_LIT);
+DEFINE_WONDERFUL_DOMAIN(big, MARGIN_BIG);
+DEFINE_WONDERFUL_DOMAIN(g3d, MARGIN_G3D);
+DEFINE_WONDERFUL_DOMAIN(mif, MARGIN_MIF);
+DEFINE_WONDERFUL_DOMAIN(int, MARGIN_INT);
+DEFINE_WONDERFUL_DOMAIN(cam, MARGIN_CAM);
+DEFINE_WONDERFUL_DOMAIN(intcam, MARGIN_INTCAM);
+DEFINE_WONDERFUL_DOMAIN(disp, MARGIN_DISP);
+DEFINE_WONDERFUL_DOMAIN(fsys0, MARGIN_FSYS0);
+DEFINE_WONDERFUL_DOMAIN(aud, MARGIN_AUD);
+DEFINE_WONDERFUL_DOMAIN(iva, MARGIN_IVA);
+DEFINE_WONDERFUL_DOMAIN(score, MARGIN_SCORE);
+DEFINE_WONDERFUL_DOMAIN(cp, MARGIN_CP);
+
+static struct attribute *wonderful_margin_attrs[] = {
+	&w_margin_lit.attr.attr,
+	&w_margin_big.attr.attr,
+	&w_margin_g3d.attr.attr,
+	&w_margin_mif.attr.attr,
+	&w_margin_int.attr.attr,
+	&w_margin_cam.attr.attr,
+	&w_margin_intcam.attr.attr,
+	&w_margin_disp.attr.attr,
+	&w_margin_fsys0.attr.attr,
+	&w_margin_aud.attr.attr,
+	&w_margin_iva.attr.attr,
+	&w_margin_score.attr.attr,
+	&w_margin_cp.attr.attr,
+	NULL,
+};
+
+static const struct attribute_group wonderful_margin_group = {
+	.name = "volt_margin",
+	.attrs = wonderful_margin_attrs,
+};
+
+static struct attribute *wonderful_fv_attrs[] = {
+	&w_fv_lit.attr.attr,
+	&w_fv_big.attr.attr,
+	&w_fv_g3d.attr.attr,
+	&w_fv_mif.attr.attr,
+	&w_fv_int.attr.attr,
+	&w_fv_cam.attr.attr,
+	&w_fv_intcam.attr.attr,
+	&w_fv_disp.attr.attr,
+	&w_fv_fsys0.attr.attr,
+	&w_fv_aud.attr.attr,
+	&w_fv_iva.attr.attr,
+	&w_fv_score.attr.attr,
+	&w_fv_cp.attr.attr,
+	NULL,
+};
+
+static const struct attribute_group wonderful_fv_group = {
+	.name = "fv_tables",
+	.attrs = wonderful_fv_attrs,
+};
+
+static void fvmap_wonderful_sysfs_init(void)
+{
+	struct kobject *kobj;
+
+	kobj = kobject_create_and_add("wonderful", kernel_kobj);
+	if (!kobj)
+		return;
+
+	if (sysfs_create_file(kobj, &wonderful_info_attr.attr))
+		pr_warn("%s: failed to create info sysfs\n", __func__);
+	if (sysfs_create_group(kobj, &wonderful_margin_group))
+		pr_warn("%s: failed to create volt_margin sysfs\n", __func__);
+	if (sysfs_create_group(kobj, &wonderful_fv_group))
+		pr_warn("%s: failed to create fv_tables sysfs\n", __func__);
+}
+
 static void fvmap_copy_from_sram(void __iomem *map_base, void __iomem *sram_base)
 {
 	volatile struct fvmap_header *fvmap_header, *header;
@@ -496,8 +689,10 @@ static void fvmap_copy_from_sram(void __iomem *map_base, void __iomem *sram_base
 		check_percent_margin(old, fvmap_header[i].num_of_lv);
 
 		margin = init_margin_table[vclk->margin_id];
-		if (margin)
+		if (margin) {
+			percent_margin_table[vclk->margin_id] = margin;
 			cal_dfs_set_volt_margin(i | ACPM_VCLK_TYPE, margin);
+		}
 
 		for (j = 0; j < fvmap_header[i].num_of_lv; j++) {
 			if (strcmp(vclk->name, "dvfs_mif") == 0) {
@@ -554,6 +749,8 @@ int fvmap_init(void __iomem *sram_base)
 
 	if (sysfs_create_group(kobj, &percent_margin_group))
 		pr_err("Fail to create percent_margin group\n");
+
+	fvmap_wonderful_sysfs_init();
 
 	return 0;
 }

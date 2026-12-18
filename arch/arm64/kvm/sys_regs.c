@@ -26,6 +26,7 @@
 #include <linux/uaccess.h>
 
 #include <asm/cacheflush.h>
+#include <asm/cpufeature.h>
 #include <asm/cputype.h>
 #include <asm/debug-monitors.h>
 #include <asm/esr.h>
@@ -60,6 +61,12 @@ static u32 cache_levels;
 
 /* CSSELR values; used to index KVM_REG_ARM_DEMUX_ID_CCSIDR */
 #define CSSELR_MAX 12
+
+/*
+ * Cached CCSIDR values collected at boot so heterogeneous big.LITTLE SoCs
+ * (e.g. Exynos 9810 A55+M3) report a consistent cache geometry across cores.
+ */
+static u32 ccsidr_cache[CSSELR_MAX];
 
 /* Which cache CCSIDR represents depends on CSSELR value. */
 static u32 get_ccsidr(u32 csselr)
@@ -1689,11 +1696,91 @@ int kvm_handle_cp14_32(struct kvm_vcpu *vcpu, struct kvm_run *run)
 				NULL, 0);
 }
 
+#ifdef CONFIG_EXYNOS_KVM_EL2
+/*
+ * Emulate guest ID register reads trapped by HCR_EL2.TID3 using the host
+ * kernel's cross-cluster sanitized feature registers (read_system_reg),
+ * preventing big.LITTLE ISA mismatches (e.g. A55 LSE vs M3 ARMv8.0).
+ */
+static bool emulate_id_sys_reg(struct kvm_vcpu *vcpu, struct sys_reg_params *p)
+{
+	u32 id;
+	u64 val = 0;
+
+	if (p->is_write)
+		return false;
+
+	id = sys_reg(p->Op0, p->Op1, p->CRn, p->CRm, p->Op2);
+	switch (id) {
+	case SYS_ID_PFR0_EL1:
+	case SYS_ID_PFR1_EL1:
+	case SYS_ID_DFR0_EL1:
+	case SYS_ID_MMFR0_EL1:
+	case SYS_ID_MMFR1_EL1:
+	case SYS_ID_MMFR2_EL1:
+	case SYS_ID_MMFR3_EL1:
+	case SYS_ID_ISAR0_EL1:
+	case SYS_ID_ISAR1_EL1:
+	case SYS_ID_ISAR2_EL1:
+	case SYS_ID_ISAR3_EL1:
+	case SYS_ID_ISAR4_EL1:
+	case SYS_ID_ISAR5_EL1:
+	case SYS_ID_MMFR4_EL1:
+	case SYS_MVFR0_EL1:
+	case SYS_MVFR1_EL1:
+	case SYS_MVFR2_EL1:
+	case SYS_ID_AA64PFR1_EL1:
+	case SYS_ID_AA64DFR1_EL1:
+	case SYS_ID_AA64ISAR0_EL1:
+	case SYS_ID_AA64ISAR1_EL1:
+	case SYS_ID_AA64ISAR2_EL1:
+	case SYS_ID_AA64MMFR0_EL1:
+	case SYS_ID_AA64MMFR1_EL1:
+	case SYS_ID_AA64MMFR2_EL1:
+		val = read_system_reg(id);
+		break;
+	case SYS_ID_AA64PFR0_EL1:
+		val = read_system_reg(id);
+		/* Hide EL2, EL3, GICv3 sysreg interface, RAS, SVE from guest */
+		val &= ~(0xfULL << ID_AA64PFR0_EL2_SHIFT);
+		val &= ~(0xfULL << ID_AA64PFR0_EL3_SHIFT);
+		val &= ~(0xfULL << ID_AA64PFR0_GIC_SHIFT);
+		val &= ~(0xfULL << 28);
+		val &= ~(0xfULL << ID_AA64PFR0_SVE_SHIFT);
+		break;
+	case SYS_ID_AA64DFR0_EL1:
+		val = read_system_reg(id);
+		if (!test_bit(KVM_ARM_VCPU_PMU_V3, vcpu->arch.features))
+			val &= ~(0xfULL << ID_AA64DFR0_PMUVER_SHIFT);
+		break;
+	default:
+		/* Reserved / unimplemented ID registers are RAZ */
+		val = 0;
+		break;
+	}
+
+	p->regval = val;
+	return true;
+}
+#endif
+
 static int emulate_sys_reg(struct kvm_vcpu *vcpu,
 			   struct sys_reg_params *params)
 {
 	size_t num;
 	const struct sys_reg_desc *table, *r;
+
+#ifdef CONFIG_EXYNOS_KVM_EL2
+	if (params->Op0 == 3 && params->Op1 == 0 &&
+	    params->CRn == 0 && params->CRm >= 1 && params->CRm <= 7) {
+		if (emulate_id_sys_reg(vcpu, params)) {
+			kvm_skip_instr(vcpu, kvm_vcpu_trap_il_is32bit(vcpu));
+			return 1;
+		}
+		kvm_inject_undefined(vcpu);
+		return 1;
+	}
+#endif
 
 	table = get_target_table(vcpu->arch.target, true, &num);
 
@@ -2002,7 +2089,7 @@ static int demux_c15_get(u64 id, void __user *uaddr)
 		if (!is_valid_cache(val))
 			return -ENOENT;
 
-		return put_user(get_ccsidr(val), uval);
+		return put_user(ccsidr_cache[val], uval);
 	default:
 		return -ENOENT;
 	}
@@ -2031,7 +2118,7 @@ static int demux_c15_set(u64 id, void __user *uaddr)
 			return -EFAULT;
 
 		/* This is also invariant: you can't change it. */
-		if (newval != get_ccsidr(val))
+		if (newval != ccsidr_cache[val])
 			return -EINVAL;
 		return 0;
 	default:
@@ -2249,6 +2336,12 @@ void kvm_sys_reg_table_init(void)
 			break;
 	/* Clear all higher bits. */
 	cache_levels &= (1 << (i*3))-1;
+
+	/* Snapshot CCSIDR values once so big.LITTLE cores stay consistent. */
+	for (i = 0; i < CSSELR_MAX; i++) {
+		if (is_valid_cache(i))
+			ccsidr_cache[i] = get_ccsidr(i);
+	}
 }
 
 /**

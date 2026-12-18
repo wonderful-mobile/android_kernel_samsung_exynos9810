@@ -459,6 +459,11 @@ struct sec_battery_info {
 	unsigned long cal_safety_time;
 	int fg_reset;
 	int batt_full_capacity;
+
+	/* Wonderful Kernel charging controls */
+	bool wonderful_bypass_charging;
+	int wonderful_charge_current_limit_ma;
+	int wonderful_charge_voltage_limit_mv;
 };
 
 /* event check */
@@ -496,6 +501,7 @@ extern void sec_bat_set_current_event(struct sec_battery_info *battery, unsigned
 extern void sec_bat_get_battery_info(struct sec_battery_info *battery);
 extern int sec_bat_set_charge(struct sec_battery_info *battery, int chg_mode);
 extern int sec_bat_set_charging_current(struct sec_battery_info *battery);
+extern int sec_bat_effective_float_voltage(struct sec_battery_info *battery, int target);
 extern void sec_bat_aging_check(struct sec_battery_info *battery);
 
 extern void sec_bat_check_battery_health(struct sec_battery_info *battery);

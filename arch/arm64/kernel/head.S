@@ -505,6 +505,57 @@ ENTRY(el2_setup)
 	mrs	x0, CurrentEL
 	cmp	x0, #CurrentEL_EL2
 	b.eq	1f
+#ifdef CONFIG_EXYNOS_KVM_EL2
+	/*
+	 * Samsung Exynos EL3_MON enters Linux at EL1, reserving EL2 for uH.
+	 * On primary boot, elevate once via UH_64BIT_SMC_CALL_MAGIC
+	 * (0xC2000400) so EL3_MON runs __exynos_el2_trampoline at EL2 and
+	 * snapshots our hyp-stub EL2 state on SMC_64BIT_RET_MAGIC (0xC2000401).
+	 * On secondary boot and cpu_resume, EL3_MON restores VBAR_EL2 to
+	 * __hyp_stub_vectors; run HVC_EXYNOS_EL2_REINIT to re-initialize
+	 * per-CPU EL2 timer/ID/debug/trap registers and verify VBAR_EL2.
+	 */
+	adr_l	x1, __exynos_el2_smc_done
+	ldr	w2, [x1]
+	cbnz	w2, .Lexynos_el2_reinit
+
+	mov	x20, lr				// SMCCC callee-saved; unused by callers
+	mov_q	x0, 0xC2000400			// UH_64BIT_SMC_CALL_MAGIC
+	adr_l	x1, __exynos_el2_trampoline	// PA of EL2 init stub (MMU off)
+	mov	x2, #0x2000			// UH_STACK_OFFSET
+	mov	x3, #1				// UH_MODE_AARCH64
+	mov	x4, #0
+	mov	x5, #0
+	smc	#0
+	isb
+	mov	lr, x20
+
+	adr_l	x1, __exynos_el2_smc_done
+	ldr	w2, [x1]
+	cbz	w2, .Lexynos_el2_fallback
+
+	mov_q	x0, (SCTLR_EL1_RES1 | ENDIAN_SET_EL1)
+	msr	sctlr_el1, x0
+	mov	w0, #BOOT_CPU_MODE_EL2
+	isb
+	ret
+
+.Lexynos_el2_reinit:
+	mov	x20, lr				// el1_sync clobbers x30 (lr)
+	mov	x0, #HVC_EXYNOS_EL2_REINIT
+	hvc	#0
+	mov	lr, x20
+	adr_l	x1, __hyp_stub_vectors
+	cmp	x0, x1
+	b.ne	.Lexynos_el2_fallback
+	mov_q	x0, (SCTLR_EL1_RES1 | ENDIAN_SET_EL1)
+	msr	sctlr_el1, x0
+	mov	w0, #BOOT_CPU_MODE_EL2
+	isb
+	ret
+
+.Lexynos_el2_fallback:
+#endif
 	mov_q	x0, (SCTLR_EL1_RES1 | ENDIAN_SET_EL1)
 	msr	sctlr_el1, x0
 	mov	w0, #BOOT_CPU_MODE_EL1		// This cpu booted in EL1
@@ -617,6 +668,89 @@ install_el2_stub:
 	eret
 ENDPROC(el2_setup)
 
+#ifdef CONFIG_EXYNOS_KVM_EL2
+/*
+ * Entered at EL2 (MMU off) from Samsung EL3_MON via SMC 0xC2000400.
+ * Leaf routine touching only x0-x1 so x19-x30 survive the SMC roundtrip.
+ * Installs Linux's __hyp_stub_vectors and clean non-VHE EL2 defaults, then
+ * returns to EL1 via SMC 0xC2000401 so EL3_MON snapshots the EL2 state.
+ */
+	.align 3
+ENTRY(__exynos_el2_trampoline)
+	mrs	x0, CurrentEL
+	cmp	x0, #CurrentEL_EL2
+	b.ne	9f
+
+	msr	SPsel, #1
+
+	mov_q	x0, (SCTLR_EL2_RES1 | ENDIAN_SET_EL2)
+	msr	sctlr_el2, x0
+
+	/* Non-VHE Hyp configuration (Exynos 9810 Mongoose M3 lacks VHE). */
+	mov_q	x0, HCR_HOST_NVHE_FLAGS
+	msr	hcr_el2, x0
+	isb
+
+	/* Generic timers */
+	mrs	x0, cnthctl_el2
+	orr	x0, x0, #3			// Enable EL1 physical timers
+	msr	cnthctl_el2, x0
+	msr	cntvoff_el2, xzr		// Clear virtual offset
+
+	/* Populate ID registers */
+	mrs	x0, midr_el1
+	mrs	x1, mpidr_el1
+	msr	vpidr_el2, x0
+	msr	vmpidr_el2, x1
+
+#ifdef CONFIG_COMPAT
+	msr	hstr_el2, xzr			// Disable CP15 traps to EL2
+#endif
+
+	/* EL2 debug */
+	mrs	x0, id_aa64dfr0_el1
+	sbfx	x0, x0, #8, #4
+	cmp	x0, #1
+	b.lt	4f
+	mrs	x0, pmcr_el0
+	ubfx	x0, x0, #11, #5
+4:
+	csel	x0, xzr, x0, lt
+	msr	mdcr_el2, x0
+
+	/* Stage-2 translation disabled until KVM takes over */
+	msr	vttbr_el2, xzr
+
+	/* Coprocessor traps disabled */
+	mov	x0, #0x33ff
+	msr	cptr_el2, x0
+
+	/* Install Linux hyp-stub vectors */
+	adrp	x0, __hyp_stub_vectors
+	add	x0, x0, #:lo12:__hyp_stub_vectors
+	msr	vbar_el2, x0
+	isb
+
+	/* Record completion directly to PoC (MMU/D-cache off) */
+	adr_l	x0, __exynos_el2_smc_done
+	mov	w1, #1
+	str	w1, [x0]
+	dmb	sy
+	dc	ivac, x0
+	dsb	sy
+
+	mov	x1, #0				// status = 0
+	b	10f
+9:
+	mov	x1, #-1				// status = -1
+10:
+	mov_q	x0, 0xC2000401			// SMC_64BIT_RET_MAGIC
+	smc	#0
+	isb
+	b	.
+ENDPROC(__exynos_el2_trampoline)
+#endif
+
 /*
  * Sets the __boot_cpu_mode flag depending on the CPU boot mode passed
  * in x20. See arch/arm64/include/asm/virt.h for more info.
@@ -655,6 +789,11 @@ ENTRY(__boot_cpu_mode)
  */
 ENTRY(__early_cpu_boot_status)
 	.quad 	0
+#ifdef CONFIG_EXYNOS_KVM_EL2
+	.balign	64
+ENTRY(__exynos_el2_smc_done)
+	.long	0
+#endif
 
 	.popsection
 

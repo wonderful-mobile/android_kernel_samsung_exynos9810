@@ -39,6 +39,15 @@
  */
 #define HVC_SOFT_RESTART 2
 
+#ifdef CONFIG_EXYNOS_KVM_EL2
+/*
+ * HVC_EXYNOS_EL2_REINIT - Re-initialize per-CPU EL2 registers on secondary
+ * boot / cpu_resume after EL3_MON restores __hyp_stub_vectors, and return
+ * VBAR_EL2 to confirm EL2 stub availability.
+ */
+#define HVC_EXYNOS_EL2_REINIT 3
+#endif
+
 #define BOOT_CPU_MODE_EL1	(0xe11)
 #define BOOT_CPU_MODE_EL2	(0xe12)
 
