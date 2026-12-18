@@ -164,3 +164,4 @@ drivers/kernelsu/*
 /dist/
 !/wonderful/patches/
 !/wonderful/patches/**/*.patch
+kernel/wonderful_build_info.h
