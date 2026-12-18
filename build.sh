@@ -588,12 +588,14 @@ generate_build_info() {
 	key_id="${WONDERFUL_KEY_ID:-blueskychan-dev}"
 	sig=""
 	if [ -f "$sign_key" ]; then
-		payload="$(printf 'build_date=%s\nchannel=%s\ncommit=%s\ndeveloper=%s\ndevice=%s\ngithub=%s\nvariant=%s\nversion=%s\n' \
-			"$bdate" "$chan" "$sha" "$dev_name" "$DEVICE" "$gh_user" "$VARIANT" "$PROJECT_VERSION")"
 		if command -v openssl >/dev/null 2>&1; then
-			sig="$(printf '%s' "$payload" | openssl dgst -sha256 -sign "$sign_key" | base64 -w0)"
+			sig="$(printf 'build_date=%s\nchannel=%s\ncommit=%s\ndeveloper=%s\ndevice=%s\ngithub=%s\nvariant=%s\nversion=%s\n' \
+				"$bdate" "$chan" "$sha" "$dev_name" "$DEVICE" "$gh_user" "$VARIANT" "$PROJECT_VERSION" \
+				| openssl dgst -sha256 -sign "$sign_key" | base64 -w0)"
 		elif command -v nix-shell >/dev/null 2>&1; then
-			sig="$(printf '%s' "$payload" | nix-shell -p openssl --run "openssl dgst -sha256 -sign '$sign_key' | base64 -w0")"
+			sig="$(printf 'build_date=%s\nchannel=%s\ncommit=%s\ndeveloper=%s\ndevice=%s\ngithub=%s\nvariant=%s\nversion=%s\n' \
+				"$bdate" "$chan" "$sha" "$dev_name" "$DEVICE" "$gh_user" "$VARIANT" "$PROJECT_VERSION" \
+				| nix-shell -p openssl --run "openssl dgst -sha256 -sign '$sign_key' | base64 -w0")"
 		fi
 	fi
 	{
