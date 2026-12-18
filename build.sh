@@ -610,7 +610,7 @@ generate_build_info() {
 		if [ -n "$sig" ]; then
 			printf 'key_id=%s\n' "$key_id"
 			printf 'signature=%s\n' "$sig"
-			info "Signed build_info with key_id=$key_id"
+			info "Signed build_info with key_id=$key_id" >&2
 		fi
 		printf 'url=%s\n' "$url"
 	} >"$OUT/wonderful_build_info.txt"
