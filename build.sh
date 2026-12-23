@@ -36,7 +36,7 @@ AK3_REF="${AK3_REF:-41f04bdb4ee30a44e429c2c1131d5e8bb32b15f1}"
 KSUN_REPO="https://github.com/KernelSU-Next/KernelSU-Next"
 KSUN_REF="${KSUN_REF:-b933b1f728116a456fbebf27b6a8772a640cdf23}" # legacy, v3.4.2 (same as DS-ACK)
 BAKASU_REPO="https://github.com/Baka-SU/BakaSU"
-BAKASU_REF="${BAKASU_REF:-2734e0bc155759955880f5fb99be640fc5b92156}" # main, SUSFS built in
+BAKASU_REF="${BAKASU_REF:-5a0e8dd6cbfe62690d8060a3c3e98d35fe686eac}" # v1.0.0 (UAPI 7), SUSFS built in
 SUKISU_REPO="https://github.com/SukiSU-Nova/SukiSU-Nova"
 SUKISU_REF="${SUKISU_REF:-4bec532dd447e2852aa8932afa768255350c103a}" # builtin, v3.0.0
 # SUSFS-enabled KernelSU-Next driver, used with --susfs. SukiSU and BakaSU
@@ -501,7 +501,11 @@ package() {
 	else
 		lto_label="None"
 	fi
-	channel="$([ -n "$EXPERIMENTAL" ] && echo experimental || echo stable)"
+	if [ "$ROOT" = sukisu ] || [ "$ROOT" = bakasu ]; then
+		channel="${WONDERFUL_CHANNEL:-experimental}"
+	else
+		channel="${WONDERFUL_CHANNEL:-beta}"
+	fi
 	if grep -q '^CONFIG_KVM=y' "$OUT/.config"; then
 		kvm_label="ARM64 EL2 nVHE (Exynos 9810)"
 	else
@@ -520,13 +524,14 @@ build_date=$build_date
 commit=$sha
 variant=$VARIANT
 device=$DEVICE
-url=${WONDERFUL_URL:-https://miyabi.mindhas403.dev/files/}
+url=${WONDERFUL_URL:-https://github.com/wonderful-mobile/android_kernel_samsung_exynos9810/releases}
 EOF
 	fi
 
 	name="Wonderful-$PROJECT_VERSION-$MODEL-$VARIANT-$sha.zip"
-	rm -f "$DIST/$name"
+	rm -f "$DIST/$name" "$DIST/$name.sha256"
 	(cd "$stage" && zip -qr9 "$DIST/$name" .)
+	(cd "$DIST" && sha256sum "$name" > "$name.sha256")
 
 	cat >"$DIST/${name%.zip}.txt" <<EOF
 Wonderful Kernel $PROJECT_VERSION for $DEVICE_NAME ($MODEL, $DEVICE)
@@ -580,10 +585,14 @@ generate_build_info() {
 	sha="$(git rev-parse --short=8 HEAD 2>/dev/null || echo local)"
 	dev_name="${WONDERFUL_DEVELOPER:-Phapoom Saksri}"
 	gh_user="${WONDERFUL_GITHUB:-blueskychan-dev}"
-	chan="${WONDERFUL_CHANNEL:-$([ -n "$EXPERIMENTAL" ] && echo experimental || echo stable)}"
+	if [ "$ROOT" = sukisu ] || [ "$ROOT" = bakasu ]; then
+		chan="${WONDERFUL_CHANNEL:-experimental}"
+	else
+		chan="${WONDERFUL_CHANNEL:-beta}"
+	fi
 	bdate="$(date '+%Y-%m-%d %H:%M %z')"
 	WONDERFUL_BUILD_DATE="$bdate"
-	url="${WONDERFUL_URL:-https://miyabi.mindhas403.dev/files/}"
+	url="${WONDERFUL_URL:-https://github.com/wonderful-mobile/android_kernel_samsung_exynos9810/releases}"
 	sign_key="${WONDERFUL_SIGNING_KEY:-$HOME/.config/wonderful/signing.key}"
 	key_id="${WONDERFUL_KEY_ID:-blueskychan-dev}"
 	sig=""
